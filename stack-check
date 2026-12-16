@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPTS="$ROOT/scripts"
+SUMMARY="$ROOT/operator_scan/group_summary.tsv"
+
+PIPELINE="$SCRIPTS/check_pipeline.py"
+OPERATORS="$SCRIPTS/scan_operators.py"
+ANALYSIS="$SCRIPTS/run_analysis.py"
+ADD_LOGICAL="$SCRIPTS/add_logical_summary.py"
+
+
+usage() {
+    cat <<EOF
+Usage:
+  ./stack-check
+  ./stack-check all
+  ./stack-check q1 ... q16
+
+  ./stack-check pipeline [all|q1..q16]
+  ./stack-check operators [all|q1..q16]
+  ./stack-check reports
+
+Default:
+  Run the complete Optimizer-to-Grouper regression.
+EOF
+}
+
+
+valid_group() {
+    [[ "${1:-}" =~ ^q([1-9]|1[0-6])$ || "${1:-}" == "all" ]]
+}
+
+
+run_pipeline() {
+    local group="${1:-all}"
+
+    if ! valid_group "$group"; then
+        echo "Invalid query group: $group" >&2
+        exit 2
+    fi
+
+    exec python3 "$PIPELINE" "$group"
+}
+
+
+run_operators() {
+    local group="${1:-all}"
+
+    if ! valid_group "$group"; then
+        echo "Invalid query group: $group" >&2
+        exit 2
+    fi
+
+    if [[ "$group" == "all" ]]; then
+        exec python3 "$OPERATORS"
+    fi
+
+    exec python3 "$OPERATORS" --group "$group"
+}
+
+
+run_reports() {
+    python3 "$ANALYSIS" --skip-scan
+    python3 "$ADD_LOGICAL"
+
+    echo
+    echo "========================================"
+    echo "Result"
+    echo "========================================"
+    echo
+
+    if command -v column >/dev/null 2>&1; then
+        column -t -s $'\t' "$SUMMARY"
+    else
+        cat "$SUMMARY"
+    fi
+}
+
+
+command="${1:-all}"
+
+case "$command" in
+    -h|--help|help)
+        usage
+        ;;
+
+    all|q1|q2|q3|q4|q5|q6|q7|q8|q9|q10|q11|q12|q13|q14|q15|q16)
+        run_pipeline "$command"
+        ;;
+
+    pipeline|grouper)
+        run_pipeline "${2:-all}"
+        ;;
+
+    operators|offline)
+        run_operators "${2:-all}"
+        ;;
+
+    reports)
+        run_reports
+        ;;
+
+    *)
+        echo "Unknown command: $command" >&2
+        echo
+        usage >&2
+        exit 2
+        ;;
+esac
